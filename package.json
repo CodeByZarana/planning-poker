@@ -1,0 +1,9 @@
+{
+  "name": "planning-poker",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "cd client && npm install && npm run build && cd ../server && npm install",
+    "start": "cd server && npx cross-env NODE_ENV=production node index.js"
+  }
+}
