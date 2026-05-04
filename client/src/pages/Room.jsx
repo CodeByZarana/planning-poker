@@ -22,36 +22,26 @@ export default function Room() {
     const handleUpdate = (updatedRoom) => setRoom(updatedRoom);
     socket.on("room:updated", handleUpdate);
 
-    // If we don't have a room yet (user refreshed or shared link),
-    // try to rejoin using the name from localStorage.
+    // If we don't have a room yet (user refreshed or opened a shared link),
+    // try to rejoin using the saved name. If no name saved, the name prompt
+    // will render and the user enters their name manually.
     if (!room) {
       const savedName = localStorage.getItem("pp:name");
-      if (!savedName) {
-        // No name saved — bounce to home so they can enter one
-        navigate("/", { replace: true });
-        return;
-      }
-
-      // Wait for socket to connect before emitting (handles fast refreshes)
-      const tryRejoin = () => {
-        socket.emit(
-          "room:rejoin",
-          { roomId, name: savedName },
-          (response) => {
-            if (response.error) {
-              setError(response.error);
-            } else {
-              setRoom(response.room);
+      if (savedName) {
+        const tryRejoin = () => {
+          socket.emit(
+            "room:rejoin",
+            { roomId, name: savedName },
+            (response) => {
+              if (response.error) setError(response.error);
+              else setRoom(response.room);
             }
-          }
-        );
-      };
-
-      if (socket.connected) {
-        tryRejoin();
-      } else {
-        socket.once("connect", tryRejoin);
+          );
+        };
+        if (socket.connected) tryRejoin();
+        else socket.once("connect", tryRejoin);
       }
+      // No saved name → render falls through to the name prompt below
     }
 
     return () => {
@@ -106,11 +96,17 @@ export default function Room() {
   }
 
   if (!room) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <p className="text-slate-500 text-sm">Joining room…</p>
-      </div>
-    );
+    const savedName = localStorage.getItem("pp:name");
+    // Saved name → we're rejoining, show loading
+    if (savedName) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <p className="text-slate-500 text-sm">Joining room…</p>
+        </div>
+      );
+    }
+    // No saved name → show name prompt for shared-link entry
+    return <NamePrompt roomId={roomId} onJoined={setRoom} onError={setError} />;
   }
 
   const stats = room.revealed ? computeStats(room.players, room.deckConfig) : null;
@@ -360,6 +356,84 @@ function Card({ state, value }) {
   return (
     <div className="w-14 h-20 rounded-lg border border-dashed border-slate-300 bg-slate-100 flex items-center justify-center">
       <span className="text-slate-400 text-lg">…</span>
+    </div>
+  );
+}
+
+function NamePrompt({ roomId, onJoined, onError }) {
+  const [name, setName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSubmitting(true);
+    localStorage.setItem("pp:name", name.trim());
+
+    const join = () => {
+      socket.emit(
+        "room:rejoin",
+        { roomId, name: name.trim() },
+        (response) => {
+          setSubmitting(false);
+          if (response.error) onError(response.error);
+          else onJoined(response.room);
+        }
+      );
+    };
+
+    if (socket.connected) join();
+    else socket.once("connect", join);
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+      <div className="w-full max-w-md">
+        <div className="text-center mb-6">
+          <h1 className="text-2xl font-semibold text-slate-900">
+            Joining a planning session
+          </h1>
+          <p className="text-slate-500 mt-2 text-sm">
+            Room code:{" "}
+            <span className="font-mono font-semibold text-slate-700">
+              {roomId}
+            </span>
+          </p>
+        </div>
+
+        <form
+          onSubmit={submit}
+          className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4"
+        >
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Your name
+            </label>
+            <input
+              type="text"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Alex"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+              maxLength={30}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting || !name.trim()}
+            className="w-full py-2.5 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700 disabled:opacity-50 transition"
+          >
+            {submitting ? "Joining…" : "Join room"}
+          </button>
+          <Link
+            to="/"
+            className="block text-center text-xs text-slate-500 hover:text-slate-700"
+          >
+            Or go to home page
+          </Link>
+        </form>
+      </div>
     </div>
   );
 }
