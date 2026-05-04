@@ -38,6 +38,7 @@ export default function Home() {
       (response) => {
         setLoading(false);
         if (response.error) return setError(response.error);
+        sessionStorage.setItem("pp:activeRoom", response.room.id); // ← add
         navigate(`/room/${response.room.id}`, {
           state: { room: response.room },
         });
@@ -69,6 +70,7 @@ export default function Home() {
       (response) => {
         setLoading(false);
         if (response.error) return setError(response.error);
+        sessionStorage.setItem("pp:activeRoom", response.room.id); // ← add
         navigate(`/room/${response.room.id}`, {
           state: { room: response.room },
         });

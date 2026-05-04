@@ -22,26 +22,23 @@ export default function Room() {
     const handleUpdate = (updatedRoom) => setRoom(updatedRoom);
     socket.on("room:updated", handleUpdate);
 
-    // If we don't have a room yet (user refreshed or opened a shared link),
-    // try to rejoin using the saved name. If no name saved, the name prompt
-    // will render and the user enters their name manually.
+    // Auto-rejoin only if this tab was actively in the room (refresh case).
+    // Shared-link / fresh-visit cases fall through to the NamePrompt render below.
     if (!room) {
       const savedName = localStorage.getItem("pp:name");
-      if (savedName) {
+      const activeRoom = sessionStorage.getItem("pp:activeRoom");
+      const isRefreshOfActiveRoom = activeRoom === roomId;
+
+      if (savedName && isRefreshOfActiveRoom) {
         const tryRejoin = () => {
-          socket.emit(
-            "room:rejoin",
-            { roomId, name: savedName },
-            (response) => {
-              if (response.error) setError(response.error);
-              else setRoom(response.room);
-            }
-          );
+          socket.emit("room:rejoin", { roomId, name: savedName }, (response) => {
+            if (response.error) setError(response.error);
+            else setRoom(response.room);
+          });
         };
         if (socket.connected) tryRejoin();
         else socket.once("connect", tryRejoin);
       }
-      // No saved name → render falls through to the name prompt below
     }
 
     return () => {
@@ -97,18 +94,20 @@ export default function Room() {
 
   if (!room) {
     const savedName = localStorage.getItem("pp:name");
-    // Saved name → we're rejoining, show loading
-    if (savedName) {
+    const activeRoom = sessionStorage.getItem("pp:activeRoom");
+    const isRefreshOfActiveRoom = activeRoom === roomId;
+
+    // Refresh of a room we were just in → show loading
+    if (savedName && isRefreshOfActiveRoom) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50">
           <p className="text-slate-500 text-sm">Joining room…</p>
         </div>
       );
     }
-    // No saved name → show name prompt for shared-link entry
+    // Shared link or fresh visit → name prompt
     return <NamePrompt roomId={roomId} onJoined={setRoom} onError={setError} />;
   }
-
   const stats = room.revealed ? computeStats(room.players, room.deckConfig) : null;
   const everyoneVoted = room.players.every((p) => p.hasVoted);
 
@@ -369,19 +368,15 @@ function NamePrompt({ roomId, onJoined, onError }) {
     if (!name.trim()) return;
     setSubmitting(true);
     localStorage.setItem("pp:name", name.trim());
+    sessionStorage.setItem("pp:activeRoom", roomId);
 
     const join = () => {
-      socket.emit(
-        "room:rejoin",
-        { roomId, name: name.trim() },
-        (response) => {
-          setSubmitting(false);
-          if (response.error) onError(response.error);
-          else onJoined(response.room);
-        }
-      );
+      socket.emit("room:rejoin", { roomId, name: name.trim() }, (response) => {
+        setSubmitting(false);
+        if (response.error) onError(response.error);
+        else onJoined(response.room);
+      });
     };
-
     if (socket.connected) join();
     else socket.once("connect", join);
   };
